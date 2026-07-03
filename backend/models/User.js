@@ -21,6 +21,20 @@ const userSchema = new mongoose.Schema({
         required: true
     },
 
+    // ── Email verification ──────────────────────────────────────────────────────
+    isVerified: {
+        type: Boolean,
+        default: false
+    },
+    otp: {
+        type: String,   // stored as bcrypt hash
+        default: null
+    },
+    otpExpiry: {
+        type: Date,
+        default: null
+    },
+
     rating: {
         type: Number,
         default: 1200
@@ -79,12 +93,35 @@ const userSchema = new mongoose.Schema({
         type: String
     }],
 
+    // ── Career Suspicion (overall average suspicion score across battles) ──
+    careerSuspicion: {
+        type: Number,
+        default: 0
+    },
+
+    // ── Battle Ban (set by auto-ban or admin) ─────────────────────────────────
+    battleBanned: {
+        type: Boolean,
+        default: false
+    },
+    bannedAt: {
+        type: Date,
+        default: null
+    },
+    banReason: {
+        type: String,
+        default: null
+    },
+
     battleHistory: [
         {
             opponentId: { type: String },
             result: { type: String, enum: ['win', 'loss'] },
             solvedCount: { type: Number, default: 0 },
             timeTaken: { type: Number },
+            suspicionScore: { type: Number, default: 0 },
+            flagged: { type: Boolean, default: false },
+            flags: [{ type: String }],
             date: { type: Date, default: Date.now }
         }
     ],
