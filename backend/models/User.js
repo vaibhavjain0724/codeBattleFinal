@@ -21,20 +21,6 @@ const userSchema = new mongoose.Schema({
         required: true
     },
 
-    // ── Email verification ──────────────────────────────────────────────────────
-    isVerified: {
-        type: Boolean,
-        default: false
-    },
-    otp: {
-        type: String,   // stored as bcrypt hash
-        default: null
-    },
-    otpExpiry: {
-        type: Date,
-        default: null
-    },
-
     rating: {
         type: Number,
         default: 1200

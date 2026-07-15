@@ -19,13 +19,7 @@ export default function Login() {
       localStorage.setItem('token', response.data.token);
       navigate('/dashboard');
     } catch (err) {
-      const serverData = err.response?.data;
-      if (serverData?.needsVerification) {
-        // Redirect to verify page with email pre-filled
-        navigate(`/verify-email?email=${encodeURIComponent(serverData.email)}`);
-        return;
-      }
-      setError(serverData?.message || 'Login failed. Please check your credentials.');
+      setError(err.response?.data?.message || 'Login failed. Please check your credentials.');
     } finally {
       setIsLoading(false);
     }

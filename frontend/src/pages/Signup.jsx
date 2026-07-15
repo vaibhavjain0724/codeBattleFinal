@@ -16,13 +16,15 @@ export default function Signup() {
     setError('');
     setSuccessMsg('');
     try {
-      await api.post('/api/auth/signup', {
+      const response = await api.post('/api/auth/signup', {
         username: data.username,
         email: data.email,
         password: data.password,
       });
-      setSuccessMsg('Account created! Redirecting to verification...');
-      setTimeout(() => navigate(`/verify-email?email=${encodeURIComponent(data.email)}`), 1500);
+      // Store token and redirect to dashboard
+      localStorage.setItem('token', response.data.token);
+      setSuccessMsg('Account created! Redirecting to dashboard...');
+      setTimeout(() => navigate('/dashboard'), 1000);
     } catch (err) {
       setError(err.response?.data?.message || 'Signup failed. Please try again.');
     } finally {

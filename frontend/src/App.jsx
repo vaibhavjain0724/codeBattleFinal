@@ -3,7 +3,6 @@ import Navbar from './components/Navbar';
 import Landing from './pages/Landing';
 import Login from './pages/Login';
 import Signup from './pages/Signup';
-import VerifyEmail from './pages/VerifyEmail';
 import Dashboard from './pages/Dashboard';
 import Practice from './pages/Practice';
 import ProblemSolve from './pages/ProblemSolve';
@@ -26,7 +25,6 @@ function App() {
             <Route path="/" element={<Landing />} />
             <Route path="/login" element={<Login />} />
             <Route path="/signup" element={<Signup />} />
-            <Route path="/verify-email" element={<VerifyEmail />} />
             <Route path="/dashboard" element={<Dashboard />} />
             <Route path="/practice" element={<Practice />} />
             <Route path="/practice/:problemId" element={<ProblemSolve />} />
