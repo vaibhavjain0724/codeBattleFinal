@@ -30,21 +30,34 @@ const app = express()
 connectDB()
 
 // Middleware – whitelist origins from CORS_ORIGIN (supports comma-separated list)
-const allowedOrigins = (process.env.CORS_ORIGIN || "*")
+const rawCors = process.env.CORS_ORIGIN || "*"
+const allowedOrigins = rawCors
     .split(",")
-    .map(o => o.trim())
+    .map(o => o.trim().replace(/\/+$/, "").replace(/^['"]|['"]$/g, ""))
     .filter(Boolean)
 
 app.use(cors({
     origin: (origin, cb) => {
         // Allow requests with no origin (curl, mobile, server-to-server)
         if (!origin) return cb(null, true)
-        if (allowedOrigins.includes("*") || allowedOrigins.includes(origin)) {
+
+        const cleanOrigin = origin.replace(/\/+$/, "")
+
+        if (allowedOrigins.includes("*") || allowedOrigins.includes(cleanOrigin)) {
             return cb(null, true)
         }
-        cb(new Error(`CORS: origin ${origin} not allowed`))
+
+        // Allow any vercel.app subdomain if vercel domain is listed in CORS_ORIGIN
+        if (allowedOrigins.some(a => a.includes("vercel.app")) && cleanOrigin.endsWith(".vercel.app")) {
+            return cb(null, true)
+        }
+
+        console.warn(`[CORS Blocked] Request origin "${origin}" not in allowedOrigins:`, allowedOrigins)
+        cb(null, false)
     },
-    credentials: true
+    credentials: true,
+    methods: ["GET", "POST", "PUT", "DELETE", "PATCH", "OPTIONS"],
+    allowedHeaders: ["Content-Type", "Authorization", "X-Requested-With"]
 }))
 app.use(express.json({ limit: "10mb" })) // increased limit for admin problem uploads
 
@@ -74,7 +87,15 @@ const server = http.createServer(app)
 */
 const io = new Server(server, {
   cors: {
-    origin: "*"
+    origin: (origin, callback) => {
+      if (!origin) return callback(null, true)
+      const cleanOrigin = origin.replace(/\/+$/, "")
+      if (allowedOrigins.includes("*") || allowedOrigins.includes(cleanOrigin) || allowedOrigins.some(a => a.includes("vercel.app")) && cleanOrigin.endsWith(".vercel.app")) {
+        return callback(null, true)
+      }
+      callback(null, false)
+    },
+    credentials: true
   }
 })
 
