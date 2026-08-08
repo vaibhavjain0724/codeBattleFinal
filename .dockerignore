@@ -1,0 +1,21 @@
+# Root .dockerignore (used by root-level docker build contexts)
+.git
+.gitignore
+*.md
+.DS_Store
+
+# Environment files (injected at runtime)
+.env
+backend/.env
+frontend/.env
+
+# Node modules (rebuilt inside containers)
+node_modules
+backend/node_modules
+frontend/node_modules
+
+# Frontend build artifacts (rebuilt inside frontend container)
+frontend/dist
+
+# Backend temp execution dirs
+backend/temp_exec

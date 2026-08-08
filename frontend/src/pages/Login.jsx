@@ -8,6 +8,7 @@ export default function Login() {
   const [error, setError] = useState('');
   const navigate = useNavigate();
 
+  // ── Email / Password login ────────────────────────────────────────────────
   const handleLogin = async (data) => {
     setIsLoading(true);
     setError('');
@@ -20,6 +21,34 @@ export default function Login() {
       navigate('/dashboard');
     } catch (err) {
       setError(err.response?.data?.message || 'Login failed. Please check your credentials.');
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  // ── Google OAuth login ────────────────────────────────────────────────────
+  // @react-oauth/google (implicit flow) gives us an access_token, not an ID token.
+  // We send it to our backend which exchanges / validates it.
+  const handleGoogle = async (tokenResponse) => {
+    setError('');
+    setIsLoading(true);
+    try {
+      // Fetch the user's profile using the access token to get a verified email
+      const profileRes = await fetch(
+        `https://www.googleapis.com/oauth2/v3/userinfo`,
+        { headers: { Authorization: `Bearer ${tokenResponse.access_token}` } }
+      );
+      const profile = await profileRes.json();
+
+      // Send the raw access token + profile to backend for verification
+      const response = await api.post('/api/auth/google', {
+        credential: tokenResponse.access_token,
+        profile,             // backend uses profile.sub (Google ID) + profile.email
+      });
+      localStorage.setItem('token', response.data.token);
+      navigate('/dashboard');
+    } catch (err) {
+      setError(err.response?.data?.message || 'Google sign-in failed. Please try again.');
     } finally {
       setIsLoading(false);
     }
@@ -38,6 +67,7 @@ export default function Login() {
         <AuthForm
           type="login"
           onSubmit={handleLogin}
+          onGoogle={handleGoogle}
           isLoading={isLoading}
           error={error}
         />

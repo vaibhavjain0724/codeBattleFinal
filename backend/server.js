@@ -29,8 +29,23 @@ const app = express()
 // Connect to MongoDB
 connectDB()
 
-// Middleware
-app.use(cors())
+// Middleware – whitelist origins from CORS_ORIGIN (supports comma-separated list)
+const allowedOrigins = (process.env.CORS_ORIGIN || "*")
+    .split(",")
+    .map(o => o.trim())
+    .filter(Boolean)
+
+app.use(cors({
+    origin: (origin, cb) => {
+        // Allow requests with no origin (curl, mobile, server-to-server)
+        if (!origin) return cb(null, true)
+        if (allowedOrigins.includes("*") || allowedOrigins.includes(origin)) {
+            return cb(null, true)
+        }
+        cb(new Error(`CORS: origin ${origin} not allowed`))
+    },
+    credentials: true
+}))
 app.use(express.json({ limit: "10mb" })) // increased limit for admin problem uploads
 
 // Routes

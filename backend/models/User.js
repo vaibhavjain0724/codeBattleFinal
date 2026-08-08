@@ -18,7 +18,20 @@ const userSchema = new mongoose.Schema({
 
     password: {
         type: String,
-        required: true
+        // Not required — Google OAuth users have no password
+        required: false
+    },
+
+    // ── OAuth ────────────────────────────────────────────────────────────────
+    googleId: {
+        type: String,
+        sparse: true,  // allows multiple nulls (not all users have a googleId)
+        unique: true
+    },
+
+    emailVerified: {
+        type: Boolean,
+        default: false
     },
 
     rating: {

@@ -11,6 +11,10 @@ frontend/dist/
 .env
 backend/.env
 frontend/.env
+.env.docker
+
+# Runtime temp dirs
+backend/temp_exec/*/
 
 # OS Files
 .DS_Store

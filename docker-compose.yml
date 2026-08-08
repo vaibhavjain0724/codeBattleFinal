@@ -1,0 +1,72 @@
+# ─── CodeBattle – Docker Compose ─────────────────────────────────────────────
+# Usage:
+#   Development (with live code mounts):  docker-compose up
+#   Production:                           docker-compose -f docker-compose.yml up --build -d
+#
+# Before running, copy .env.example to .env and fill in all values.
+# ─────────────────────────────────────────────────────────────────────────────
+
+services:
+
+  # ── Backend API ──────────────────────────────────────────────────────────────
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: codebattle-backend
+    restart: unless-stopped
+    ports:
+      - "${PORT:-3000}:3000"
+    environment:
+      - NODE_ENV=production
+      - PORT=3000
+      - MONGO_URI=${MONGO_URI}
+      - JWT_SECRET=${JWT_SECRET}
+      - ONECOMPILER_API_KEY=${ONECOMPILER_API_KEY}
+      - CORS_ORIGIN=${CORS_ORIGIN}
+      - RESEND_API_KEY=${RESEND_API_KEY}
+      - EMAIL_FROM=${EMAIL_FROM}
+      - GMAIL_USER=${GMAIL_USER}
+      - GMAIL_APP_PASSWORD=${GMAIL_APP_PASSWORD}
+      - GOOGLE_CLIENT_ID=${GOOGLE_CLIENT_ID}
+      # Docker-in-Docker socket path (same as host)
+      - DOCKER_SANDBOX_ENABLED=true
+    volumes:
+      # Mount the host Docker socket so backend can spawn sandbox containers
+      - /var/run/docker.sock:/var/run/docker.sock
+      # Persist temp_exec for debugging if needed (remove in production if not required)
+      - backend-temp:/app/temp_exec
+    networks:
+      - codebattle-net
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:3000/"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 10s
+
+  # ── Frontend (Nginx serving Vite bundle) ─────────────────────────────────────
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+      args:
+        # Baked into the JS bundle at build time
+        VITE_API_URL: ${VITE_API_URL:-http://localhost:3000}
+        VITE_GOOGLE_CLIENT_ID: ${VITE_GOOGLE_CLIENT_ID:-}
+    container_name: codebattle-frontend
+    restart: unless-stopped
+    ports:
+      - "80:80"
+    depends_on:
+      backend:
+        condition: service_healthy
+    networks:
+      - codebattle-net
+
+networks:
+  codebattle-net:
+    driver: bridge
+
+volumes:
+  backend-temp:

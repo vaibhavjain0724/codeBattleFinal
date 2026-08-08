@@ -2,6 +2,7 @@ import { useState, useRef, useEffect } from 'react';
 import Editor from '@monaco-editor/react';
 import { Play, Send, TerminalSquare, CheckCircle2, XCircle, ChevronDown, Beaker, FlaskConical } from 'lucide-react';
 import { radius } from '../design-tokens';
+import api from '../api/axios';
 
 const LANGUAGES = [
   { id: 'javascript', name: 'JavaScript', backendId: 'nodejs' },
