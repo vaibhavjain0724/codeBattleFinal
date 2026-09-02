@@ -1,45 +1,52 @@
 # ⚔️ CodeBattle (Handdrawn Theme)
 
-Welcome to **CodeBattle**! This is a real-time multiplayer competitive programming platform designed with a unique, playful **hand-drawn sketch UI theme**. Say goodbye to cold, corporate grids and dark-mode coding environments, and hello to an interactive experience that looks like it was drawn in a notebook!
+Welcome to **CodeBattle**! A real-time multiplayer competitive programming platform built with a playful, tactile **hand-drawn sketch UI theme**. Say goodbye to cold, corporate grids and dark-mode coding environments, and hello to an interactive coding arena that feels like your personal notebook!
 
 ---
 
 ## 🎨 Design Philosophy
-CodeBattle stands out by embracing a **hand-drawn/comic design aesthetic**:
-* **Wobbly Elements:** Custom border-radii mimic natural hand-drawn lines on buttons, containers, and borders.
-* **Paper Textures & Accents:** Post-it styles, sketch tapes, typewriter fonts, and custom sketchy accents give a tactile feel.
-* **Interactive Micro-animations:** Playful hover states, spinning loaders, and typewriter animations bring the pages to life.
+CodeBattle embraces a **hand-drawn/comic aesthetic**:
+* **Wobbly Elements:** Custom border-radii mimic natural hand-drawn lines on buttons, containers, and cards.
+* **Paper Textures & Accents:** Post-it notes, sketch tapes, typewriter fonts, and custom sketchy badges.
+* **Micro-animations:** Playful hover states, custom spinners, and typewriter feedback bring the UI to life.
 
 ---
 
 ## 🚀 Key Features
 
-1. **Real-Time 1v1 Battles (`socket.io`):** Synchronous competitive programming duels. Match up against developers globally; the first to write and execute a solution passing all test cases wins!
-2. **In-Browser Monaco IDE:** Powered by the Monaco Editor. Enjoy autocomplete, syntax highlighting, language selection (JavaScript, Python, C++, Java, Go), and instant run/submit feedback.
-3. **Daily Challenges & Streak Tracking:** Complete challenges daily and track your coding habit via a visual grid and streak calendars.
-4. **ELO Rating & Global Leaderboard:** Win battles to increase your rating and climb the leaderboards to prove your dominance.
-5. **Community Forum:** Share solution write-ups, discuss algorithms, and communicate using full markdown support.
-6. **Robust OTP Authentication:** Verify user emails safely with dynamic, numeric verification codes.
-7. **Admin Dashboard:** Control room for managing system problems, checking reports, and regulating platform safety.
+1. **Ranked & Random Matchmaking (`socket.io`):** Jump straight into real-time 1v1 competitive coding duels. Choose your target difficulty (*Easy, Medium, Hard, Any*) or create private custom rooms with friends.
+2. **In-Memory Concurrency Task Queue:** Submissions are managed through a Promise-based FIFO task queue (`queueService.js`) with concurrency control (`QUEUE_CONCURRENCY=2`), preventing server CPU saturation and third-party rate limits.
+3. **API Rate Limiting (`express-rate-limit`):** Built-in reverse-proxy-aware rate limiting protecting all API routes (150 req/15 min) and code submission endpoints (5 submissions/min per IP).
+4. **3-Tier Code Execution Pipeline:**
+   * **Tier 1 (Judge0 Cloud API):** Primary free cloud compiler engine.
+   * **Tier 2 (OneCompiler API):** Secondary cloud compilation fallback.
+   * **Tier 3 (Local Bare-metal Execution):** Host process execution (`node`, `python3`, `g++`, `javac`).
+5. **Direct Instant Authentication & Google OAuth 2.0:** Instant sign up with username, email, and password or one-click sign-in via Google OAuth, issuing 7-day secure JWTs.
+6. **In-Browser Monaco IDE:** Syntax highlighting, language switching (JavaScript, Python, C++, Java), custom theme, and testcase runners.
+7. **Anti-Cheat Detection System:** Real-time monitoring for suspicious tab switches, mass code pastes, fast typing, and identical code submission comparisons.
+8. **Daily Challenges & Streak Tracking:** Solve daily rotated coding problems to build your streak and solve history.
+9. **Global Leaderboards & Elo Rating:** Win matches to increase your ELO rating and climb the leaderboards.
+10. **Community Forum & Admin Suite:** Markdown discussion posts, comment threads, and admin controls for problems and user bans.
 
 ---
 
 ## 🛠️ Technology Stack
 
 ### Frontend
-* **Core:** React, Vite (v7)
-* **Styling:** Tailwind CSS, Vanilla CSS + Handdrawn Design Tokens
+* **Core:** React, Vite (v7), React Router (v7)
+* **Styling:** Vanilla CSS with custom Handdrawn Sketch Design Tokens
 * **IDE:** Monaco Editor (`@monaco-editor/react`)
-* **Real-time Communication:** Socket.io Client
-* **HTTP Requests:** Axios
+* **Real-time:** Socket.io Client
+* **HTTP Client:** Axios (with automatic token interceptors)
+* **Icons:** Lucide React
 
 ### Backend
 * **Runtime & Framework:** Node.js, Express
 * **Database:** MongoDB (via Mongoose)
 * **Real-time Server:** Socket.io
-* **Email & OTP Delivery:** Nodemailer (Gmail SMTP fallback) and Resend API
-* **Security:** JSON Web Tokens (JWT) for authentication, bcrypt for hashing passwords/OTPs
-* **Code Execution:** Sandboxed code execution integration via OneCompiler API
+* **Concurrency & Traffic Control:** In-memory Promise task queue (`queueService.js`), `express-rate-limit`
+* **Authentication:** JWT (JSON Web Tokens), `bcrypt`, `google-auth-library`
+* **Code Execution:** Axios (Judge0 CE API & OneCompiler API) + Node `child_process`
 
 ---
 
@@ -48,114 +55,104 @@ CodeBattle stands out by embracing a **hand-drawn/comic design aesthetic**:
 ```text
 ├── backend/
 │   ├── config/             # DB and system configuration
-│   ├── controllers/        # Route controllers (auth, battles, forum, etc.)
-│   ├── middleware/         # Auth, admin, validation middlewares
-│   ├── models/             # Mongoose schemas (User, Problem, Post, etc.)
-│   ├── routes/             # Express API routes
-│   ├── scripts/            # Database migrations
-│   ├── services/           # Email and background services
-│   ├── socket/             # Socket event handlers for battles
-│   ├── seedProblems.js     # Seeds problems into MongoDB
-│   └── server.js           # Server startup script
+│   ├── controllers/        # Route controllers (auth, submissions, problems, posts)
+│   ├── middleware/         # JWT auth and admin protection middlewares
+│   ├── models/             # Mongoose schemas (User, Problem, Post)
+│   ├── routes/             # Express API route endpoints
+│   ├── services/           # Code execution engine & concurrency queue
+│   ├── socket/             # Socket room and matchmaking handlers
+│   ├── seedProblems.js     # Seeds coding problems into MongoDB
+│   └── server.js           # Express + Socket.IO server entrypoint
 │
 ├── frontend/
 │   ├── public/             # Static public assets
 │   ├── src/
 │   │   ├── api/            # Axios instance and API utilities
-│   │   ├── components/     # Reusable components (IDE, Navbar, AuthForm)
-│   │   ├── pages/          # Page layouts (Battle, Forum, Dashboard, Profile, etc.)
-│   │   ├── design-tokens.js# Theme parameters (wobbly borders, font weights)
-│   │   ├── socket.js       # Global socket manager
-│   │   ├── index.css       # Core design styles and utilities
-│   │   └── App.jsx         # App router and layouts
-│   └── vite.config.js      # Vite compilation configurations
+│   │   ├── components/     # UI components (Monaco Editor, Navbar, AuthForm)
+│   │   ├── pages/          # Pages (Battles, Battle Arena, Practice, Forum, Leaderboard)
+│   │   ├── design-tokens.js# Handdrawn wobbly radii, theme variables
+│   │   ├── socket.js       # Socket.io connection manager
+│   │   ├── index.css       # Core sketch CSS styles and animations
+│   │   └── App.jsx         # Client routing
+│   └── vite.config.js      # Vite build configuration
+│
+├── docker-compose.yml       # Production/development Docker configuration
+├── DEPLOYMENT.md            # Cloud deployment guide (Render, Vercel, VPS)
+└── PROJECT_GUIDE.md         # Comprehensive architectural & technical guide
 ```
 
 ---
 
-## ⚙️ Getting Started & Installation
+## ⚙️ Getting Started & Local Development
 
 ### Prerequisites
-* **Node.js** (v16+ recommended)
-* **MongoDB** (local installation or MongoDB Atlas instance)
+* **Node.js** (v18+ recommended)
+* **MongoDB** (Local instance or MongoDB Atlas)
 
 ---
 
-### Step 1: Backend Setup & Configuration
+### Step 1: Backend Setup
 
 1. Navigate to the `backend` directory:
    ```bash
    cd backend
-   ```
-2. Install the backend dependencies:
-   ```bash
    npm install
    ```
-3. Create a `.env` file in the `backend/` root directory (or copy from `.env.example`). Configure the variables:
+
+2. Configure environment variables in `backend/.env` (or copy from `.env.example`):
    ```env
-   MONGO_URI=your_mongodb_connection_string
    PORT=3000
+   MONGO_URI=your_mongodb_connection_string
    JWT_SECRET=your_jwt_secret_key
    ONECOMPILER_API_KEY=your_onecompiler_api_key
-   CORS_ORIGIN=http://localhost:5174
-   RESEND_API_KEY=your_resend_api_key
-   EMAIL_FROM=CodeBattle <onboarding@resend.dev>
-   GMAIL_USER=your_gmail_user
-   GMAIL_APP_PASSWORD=your_gmail_app_password
+   CORS_ORIGIN=http://localhost:5173,http://localhost:5174,http://localhost:80,http://localhost
+   GOOGLE_CLIENT_ID=your_google_client_id.apps.googleusercontent.com
+   QUEUE_CONCURRENCY=2
+   ```
+
+3. Seed the problem collection:
+   ```bash
+   npm run seed
+   ```
+
+4. Start the backend development server:
+   ```bash
+   npm run dev
    ```
 
 ---
 
-### Step 2: Database Seeding
-To populate your MongoDB database with coding problems (Easy, Medium, Hard), run the seeding script:
-```bash
-npm run seed
-```
-
----
-
-### Step 3: Frontend Setup & Configuration
+### Step 2: Frontend Setup
 
 1. Navigate to the `frontend` directory:
    ```bash
    cd ../frontend
-   ```
-2. Install the frontend dependencies:
-   ```bash
    npm install
    ```
-3. Create a `.env` file in the `frontend/` root directory (or copy from `.env.example`):
+
+2. Configure environment variables in `frontend/.env` (or copy from `.env.example`):
    ```env
    VITE_API_URL=http://localhost:3000
+   VITE_GOOGLE_CLIENT_ID=your_google_client_id.apps.googleusercontent.com
    ```
+
+3. Start the frontend development server:
+   ```bash
+   npm run dev
+   ```
+   Open **`http://localhost:5173`** in your browser!
 
 ---
 
-### Step 4: Running the Applications
+## 🐳 Docker Deployment
 
-#### Start the Backend API Server:
+To build and run both the frontend and backend with Docker Compose:
+
 ```bash
-cd backend
-npm run dev
+docker compose up --build -d
 ```
-
-#### Start the Frontend Web Server:
-```bash
-cd frontend
-npm run dev -- --port 5174
-```
-Open **`http://localhost:5174`** in your browser to start coding and battling!
-
----
-
-## 🔑 OTP Email Verification & Testing Mode
-If you are running the project locally and do not have an active SMTP or Resend setup:
-1. Register/Signup as a new user.
-2. The verification email sending might fail, but **the OTP will automatically print to your backend terminal logs**:
-   ```text
-   🔑 [OTP Verification] Code for your-email@example.com: 123456
-   ```
-3. Use that printed 6-digit code in the frontend input boxes to complete your email verification successfully!
+* **Frontend:** `http://localhost:80`
+* **Backend API:** `http://localhost:3000`
 
 ---
 
