@@ -1,4 +1,5 @@
 const { runCode } = require("../services/codeExecutionService")
+const submissionQueue = require("../services/queueService")
 const Problem = require("../models/Problems")
 const User = require("../models/User")
 
@@ -53,7 +54,7 @@ const runSubmission = async (req, res) => {
   try {
     const { code, language, input } = req.body
 
-    const result = await runCode(language, code, input)
+    const result = await submissionQueue.push(() => runCode(language, code, input))
 
     res.json(result)
 
@@ -83,79 +84,85 @@ const submitSubmission = async (req, res) => {
       return res.status(400).json({ error: "No test cases found for this problem. Cannot judge." })
     }
 
-    // Run code against each test case
-    let passedCount = 0
-    const totalCount = problem.testCases.length
+    // Run code against each test case (queued as a single task to prevent interleaving and ensure atomicity)
+    const result = await submissionQueue.push(async () => {
+      let passedCount = 0
+      const totalCount = problem.testCases.length
 
-    for (let i = 0; i < problem.testCases.length; i++) {
-      const test = problem.testCases[i]
+      for (let i = 0; i < problem.testCases.length; i++) {
+        const test = problem.testCases[i]
 
-      let result
-      try {
-        result = await runCode(language, code, test.input)
-      } catch (execErr) {
-        return res.json({
-          verdict: "Runtime Error",
-          details: `Test case ${i + 1}/${totalCount} — execution failed`,
-          passedCount,
-          totalCount,
-        })
-      }
-
-      // Check for execution errors
-      if (result.stderr || result.exception) {
-        return res.json({
-          verdict: "Runtime Error",
-          details: result.stderr || result.exception,
-          passedCount,
-          totalCount,
-        })
-      }
-
-      // Compare output (trim whitespace for lenient matching)
-      const expected = (test.output || "").trim()
-      const actual = (result.stdout || "").trim()
-
-      if (actual !== expected) {
-        return res.json({
-          verdict: "Wrong Answer",
-          details: `Failed on test case ${i + 1}/${totalCount}`,
-          passedCount,
-          totalCount,
-        })
-      }
-
-      passedCount++
-    }
-
-    // All test cases passed — update user stats + streak
-    try {
-      const user = await User.findById(req.user.id || req.user.userId)
-
-      if (user) {
-        // Update streak regardless of whether problem was already solved
-        await updateStreak(user)
-
-        if (!user.practiceSolved.includes(problem._id)) {
-          user.practiceSolved.push(problem._id)
-          user.totalSolved += 1
-
-          if (problem.difficulty === "easy") user.practiceStats.easy++
-          if (problem.difficulty === "medium") user.practiceStats.medium++
-          if (problem.difficulty === "hard") user.practiceStats.hard++
+        let runResult
+        try {
+          runResult = await runCode(language, code, test.input)
+        } catch (execErr) {
+          return {
+            verdict: "Runtime Error",
+            details: `Test case ${i + 1}/${totalCount} — execution failed`,
+            passedCount,
+            totalCount,
+          }
         }
 
-        await user.save()
+        // Check for execution errors
+        if (runResult.stderr || runResult.exception) {
+          return {
+            verdict: "Runtime Error",
+            details: runResult.stderr || runResult.exception,
+            passedCount,
+            totalCount,
+          }
+        }
+
+        // Compare output (trim whitespace for lenient matching)
+        const expected = (test.output || "").trim()
+        const actual = (runResult.stdout || "").trim()
+
+        if (actual !== expected) {
+          return {
+            verdict: "Wrong Answer",
+            details: `Failed on test case ${i + 1}/${totalCount}`,
+            passedCount,
+            totalCount,
+          }
+        }
+
+        passedCount++
       }
-    } catch (userErr) {
-      console.error("Failed to update user stats after accepted solution:", userErr.message)
+
+      return {
+        verdict: "Accepted",
+        passedCount,
+        totalCount,
+      }
+    })
+
+    // If verdict is Accepted, update user stats + streak
+    if (result.verdict === "Accepted") {
+      try {
+        const user = await User.findById(req.user.id || req.user.userId)
+
+        if (user) {
+          // Update streak regardless of whether problem was already solved
+          await updateStreak(user)
+
+          if (!user.practiceSolved.includes(problem._id)) {
+            user.practiceSolved.push(problem._id)
+            user.totalSolved += 1
+
+            if (problem.difficulty === "easy") user.practiceStats.easy++
+            if (problem.difficulty === "medium") user.practiceStats.medium++
+            if (problem.difficulty === "hard") user.practiceStats.hard++
+          }
+
+          await user.save()
+        }
+      } catch (userErr) {
+        console.error("Failed to update user stats after accepted solution:", userErr.message)
+      }
     }
 
-    res.json({
-      verdict: "Accepted",
-      passedCount,
-      totalCount,
-    })
+    res.json(result)
 
   } catch (error) {
     console.error("Submit error:", error.message)

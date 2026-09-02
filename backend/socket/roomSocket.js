@@ -23,8 +23,9 @@ function hashCode(code) {
   return crypto.createHash('sha256').update((code || '').trim()).digest('hex')
 }
 
-// In-memory room store
+// In-memory room store and matchmaking pool
 const rooms = {}
+let matchmakingPool = [] // [{ socketId, userId, difficulty, joinedAt }]
 
 // Timer durations per difficulty (ms)
 const DURATIONS = {
@@ -215,6 +216,112 @@ const handleSockets = (io) => {
 
     socket.emit("roomsUpdated", getPublicRooms())
 
+    // ── findMatch (Ranked / Random Matchmaking) ──────────────────────────────
+    socket.on("findMatch", async ({ userId, difficulty = "any" }) => {
+      // Check if user is banned
+      try {
+        const user = await User.findById(userId).select("battleBanned banReason")
+        if (user?.battleBanned) {
+          return socket.emit("error", `You are banned from battles. Reason: ${user.banReason || 'High suspicion score'}. Contact an admin.`)
+        }
+      } catch (_) {}
+
+      // Clean up user from any existing matchmaking pool entries
+      matchmakingPool = matchmakingPool.filter(p => p.userId !== userId && p.socketId !== socket.id)
+
+      // Find compatible opponent in pool
+      const opponentIndex = matchmakingPool.findIndex(p => {
+        if (p.userId === userId) return false
+        if (difficulty === "any" || p.difficulty === "any") return true
+        return p.difficulty === difficulty
+      })
+
+      if (opponentIndex !== -1) {
+        const opponent = matchmakingPool.splice(opponentIndex, 1)[0]
+        const matchDifficulty = (difficulty !== "any" ? difficulty : opponent.difficulty !== "any" ? opponent.difficulty : "medium")
+        const roomId = "match_" + Math.random().toString(36).substring(2, 8)
+
+        try {
+          let problems = await Problem.aggregate([
+            { $match: { difficulty: matchDifficulty } },
+            { $sample: { size: 1 } },
+          ])
+
+          if (problems.length === 0) {
+            problems = await Problem.aggregate([{ $sample: { size: 1 } }])
+          }
+
+          if (problems.length === 0) {
+            matchmakingPool.push(opponent)
+            return socket.emit("error", "No problems available for matchmaking right now.")
+          }
+
+          const opponentSocket = io.sockets.sockets.get(opponent.socketId)
+
+          rooms[roomId] = {
+            roomId,
+            host: opponent.userId,
+            players: [opponent.userId, userId],
+            status: "started",
+            difficulty: matchDifficulty,
+            questionCount: 1,
+            readyPlayers: [opponent.userId, userId],
+            problems,
+            startTime: Date.now(),
+            endTime: Date.now() + (DURATIONS[matchDifficulty] || DURATIONS.medium),
+            submissions: [],
+            timer: setTimeout(() => {
+              endBattle(io, roomId)
+            }, (DURATIONS[matchDifficulty] || DURATIONS.medium)),
+            chatMessages: [],
+            antiCheatLog: {},
+            codeHashes: {},
+          }
+
+          socketUserMap[socket.id] = { userId, roomId }
+          socket.join(roomId)
+
+          if (opponentSocket) {
+            socketUserMap[opponent.socketId] = { userId: opponent.userId, roomId }
+            opponentSocket.join(roomId)
+          }
+
+          io.to(roomId).emit("battleStarted", {
+            problems,
+            startTime: rooms[roomId].startTime,
+            endTime: rooms[roomId].endTime,
+            difficulty: matchDifficulty,
+            roomId,
+          })
+
+          io.emit("roomsUpdated", getPublicRooms())
+          console.log(`[Matchmaking] Match created between ${opponent.userId} and ${userId} in room ${roomId}`)
+
+        } catch (err) {
+          console.error("Matchmaking error:", err.message)
+          matchmakingPool.push(opponent)
+          socket.emit("error", "Failed to start matchmaking battle.")
+        }
+      } else {
+        // No opponent yet -> add to pool
+        matchmakingPool.push({
+          socketId: socket.id,
+          userId,
+          difficulty,
+          joinedAt: Date.now(),
+        })
+        socket.emit("matchSearching", { inQueue: true, poolSize: matchmakingPool.length })
+        console.log(`[Matchmaking] User ${userId} joined pool. Total waiting: ${matchmakingPool.length}`)
+      }
+    })
+
+    // ── cancelMatchmaking ───────────────────────────────────────────────────
+    socket.on("cancelMatchmaking", ({ userId }) => {
+      matchmakingPool = matchmakingPool.filter(p => p.userId !== userId && p.socketId !== socket.id)
+      socket.emit("matchCancelled")
+      console.log(`[Matchmaking] User ${userId} cancelled. Total waiting: ${matchmakingPool.length}`)
+    })
+
     // ── createRoom ───────────────────────────────────────────────────────────
     socket.on("createRoom", async ({ userId, difficulty = "medium", questionCount = 1 }) => {
       // Check if user is banned
@@ -389,6 +496,7 @@ const handleSockets = (io) => {
     // ── disconnect ───────────────────────────────────────────────────────────
     socket.on("disconnect", () => {
       console.log("User disconnected:", socket.id)
+      matchmakingPool = matchmakingPool.filter(p => p.socketId !== socket.id)
       const info = socketUserMap[socket.id]
       if (info) {
         const { userId, roomId } = info

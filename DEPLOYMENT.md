@@ -20,21 +20,14 @@ This guide explains how the CodeBattle application is structured, how Docker con
  │  │      frontend Container      │            │       backend Container        │  │
  │  │        (nginx:alpine)        │            │     (node:20-bookworm-slim)    │  │
  │  │  Serves Vite React Bundle    ├───────────►│  Express API & WebSockets      │  │
- │  └──────────────────────────────┘            └───────────────┬────────────────┘  │
- │                                                              │                   │
- │                                               Mounts Docker Socket               │
- │                                                              │                   │
- │                                              ┌───────────────▼────────────────┐  │
- │                                              │   Ephemeral Sandbox Containers │  │
- │                                              │   (Python, JS, C++, Java)      │  │
- │                                              └────────────────────────────────┘  │
+ │  └──────────────────────────────┘            └────────────────────────────────┘  │
  └──────────────────────────────────────────────────────────────────────────────────┘
 ```
 
 ### Key Technologies Built:
 1. **Frontend**: Vite + React + Lucide Icons + `@react-oauth/google` served via **Nginx**.
 2. **Backend**: Express + Socket.IO (for real-time duels) + Mongoose (MongoDB Atlas) + Nodemailer/Resend (OTP Service) + Google Auth Library.
-3. **Sandboxed Code Execution**: 3-tier execution model (OneCompiler API -> Local Docker Sandbox -> Bare-metal fallback).
+3. **Code Execution**: 3-tier execution model (Judge0 API -> OneCompiler API -> Bare-metal local fallback).
 
 ---
 
@@ -129,3 +122,32 @@ If you are pushing this to a remote server, here is the exact deployment procedu
    docker compose up --build -d
    ```
    Docker will automatically rebuild only changed layers and restart the containers with zero downtime.
+
+---
+
+## 🌐 Deploying to Render (Backend) & Vercel (Frontend)
+
+If you are running the backend on Render and the frontend on Vercel:
+
+### 1. Render (Backend API & WebSockets)
+* **Root Directory**: `backend`
+* **Build Command**: `npm install`
+* **Start Command**: `npm start` (or `node server.js`)
+* **Environment Variables**:
+  * `PORT`: `3000` (or default port allocated by Render)
+  * `MONGO_URI`: `mongodb+srv://<username>:<password>@cluster0.vyidpbt.mongodb.net/codebattle`
+  * `JWT_SECRET`: `<your-jwt-secret>`
+  * `CORS_ORIGIN`: `https://code-battle-final.vercel.app`
+  * `RESEND_API_KEY`: `<your-resend-key>`
+  * `ONECOMPILER_API_KEY`: `<your-onecompiler-key>` (optional)
+  * `GOOGLE_CLIENT_ID`: `<your-google-client-id>`
+
+### 2. Vercel (Frontend SPA)
+* **Framework Preset**: `Vite`
+* **Root Directory**: `frontend`
+* **Build Command**: `npm run build`
+* **Output Directory**: `dist`
+* **Environment Variables**:
+  * `VITE_API_URL`: `https://codebattlefinal.onrender.com`
+  * `VITE_GOOGLE_CLIENT_ID`: `<your-google-client-id>`
+

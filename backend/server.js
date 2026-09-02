@@ -4,6 +4,7 @@ require("dotenv").config()
 // Core imports
 const express = require("express")
 const cors = require("cors")
+const rateLimit = require("express-rate-limit")
 
 // Required for Socket.IO (Express alone is not enough)
 const http = require("http")
@@ -25,12 +26,13 @@ const handleSockets = require("./socket/roomSocket")
 
 // Initialize express app
 const app = express()
+app.set("trust proxy", 1)
 
 // Connect to MongoDB
 connectDB()
 
 // Middleware – whitelist origins from CORS_ORIGIN (supports comma-separated list)
-const rawCors = process.env.CORS_ORIGIN || "*"
+const rawCors = process.env.CORS_ORIGIN || "https://code-battle-final.vercel.app,http://localhost:5173,http://localhost:5174,http://localhost:80,http://localhost,*"
 const allowedOrigins = rawCors
     .split(",")
     .map(o => o.trim().replace(/\/+$/, "").replace(/^['"]|['"]$/g, ""))
@@ -43,12 +45,12 @@ app.use(cors({
 
         const cleanOrigin = origin.replace(/\/+$/, "")
 
-        if (allowedOrigins.includes("*") || allowedOrigins.includes(cleanOrigin)) {
-            return cb(null, true)
-        }
-
-        // Allow any vercel.app subdomain if vercel domain is listed in CORS_ORIGIN
-        if (allowedOrigins.some(a => a.includes("vercel.app")) && cleanOrigin.endsWith(".vercel.app")) {
+        if (
+            allowedOrigins.includes("*") || 
+            allowedOrigins.includes(cleanOrigin) || 
+            cleanOrigin === "https://code-battle-final.vercel.app" || 
+            cleanOrigin.endsWith(".vercel.app")
+        ) {
             return cb(null, true)
         }
 
@@ -60,6 +62,29 @@ app.use(cors({
     allowedHeaders: ["Content-Type", "Authorization", "X-Requested-With"]
 }))
 app.use(express.json({ limit: "10mb" })) // increased limit for admin problem uploads
+
+// ── Rate Limiting Setup ──────────────────────────────────────────────────────
+const apiLimiter = rateLimit({
+    windowMs: 15 * 60 * 1000, // 15 minutes
+    max: 150, // limit each IP to 150 requests per windowMs
+    standardHeaders: true,
+    legacyHeaders: false,
+    message: { error: "Too many requests from this IP, please try again after 15 minutes." }
+})
+
+const submissionLimiter = rateLimit({
+    windowMs: 1 * 60 * 1000, // 1 minute
+    max: 5, // limit each IP to 5 submissions/executions per minute
+    standardHeaders: true,
+    legacyHeaders: false,
+    message: { error: "Too many submissions/executions. Please wait a minute before trying again." }
+})
+
+// Apply global API rate limiter to all API routes
+app.use("/api", apiLimiter)
+
+// Apply specific rate limiter to submission/execution endpoints
+app.use("/api/submissions", submissionLimiter)
 
 // Routes
 app.use("/api/auth", authRoutes)
@@ -90,7 +115,12 @@ const io = new Server(server, {
     origin: (origin, callback) => {
       if (!origin) return callback(null, true)
       const cleanOrigin = origin.replace(/\/+$/, "")
-      if (allowedOrigins.includes("*") || allowedOrigins.includes(cleanOrigin) || allowedOrigins.some(a => a.includes("vercel.app")) && cleanOrigin.endsWith(".vercel.app")) {
+      if (
+        allowedOrigins.includes("*") || 
+        allowedOrigins.includes(cleanOrigin) || 
+        cleanOrigin === "https://code-battle-final.vercel.app" || 
+        cleanOrigin.endsWith(".vercel.app")
+      ) {
         return callback(null, true)
       }
       callback(null, false)

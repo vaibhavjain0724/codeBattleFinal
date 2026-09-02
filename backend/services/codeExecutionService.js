@@ -2,10 +2,6 @@ const axios = require("axios")
 const fs = require("fs")
 const path = require("path")
 const { exec } = require("child_process")
-const Docker = require("dockerode")
-
-// ── Docker client (talks to host daemon via mounted socket) ──────────────────
-const docker = new Docker({ socketPath: "/var/run/docker.sock" })
 
 // Judge0 Language IDs
 const JUDGE0_LANGUAGE_IDS = {
@@ -17,39 +13,6 @@ const JUDGE0_LANGUAGE_IDS = {
     java: 62          // Java OpenJDK
 }
 
-// Language → Docker image + run command factory
-const SANDBOX_CONFIGS = {
-    python: {
-        image: "python:3.12-alpine",
-        getCmd: (filename) => ["python3", `/sandbox/${filename}`],
-        filename: "main.py"
-    },
-    python3: {
-        image: "python:3.12-alpine",
-        getCmd: (filename) => ["python3", `/sandbox/${filename}`],
-        filename: "main.py"
-    },
-    nodejs: {
-        image: "node:20-alpine",
-        getCmd: (filename) => ["node", `/sandbox/${filename}`],
-        filename: "index.js"
-    },
-    javascript: {
-        image: "node:20-alpine",
-        getCmd: (filename) => ["node", `/sandbox/${filename}`],
-        filename: "index.js"
-    },
-    cpp: {
-        image: "gcc:13-bookworm",
-        getCmd: () => ["/bin/bash", "-c", "g++ -O2 -o /sandbox/main /sandbox/main.cpp && /sandbox/main"],
-        filename: "main.cpp"
-    },
-    java: {
-        image: "openjdk:17-slim",
-        getCmd: () => ["/bin/bash", "-c", "javac /sandbox/Main.java && java -cp /sandbox Main"],
-        filename: "Main.java"
-    }
-}
 
 // Names for OneCompiler fallback
 const FILE_NAMES = {
@@ -97,120 +60,7 @@ const runJudge0 = async (language, code, input) => {
     }
 }
 
-// ── Pull Docker image if not already present ─────────────────────────────────
-const pulledImages = new Set()
-const ensureImage = async (image) => {
-    if (pulledImages.has(image)) return
-    try {
-        await docker.getImage(image).inspect()
-        pulledImages.add(image)
-    } catch {
-        console.log(`[Docker] Pulling image: ${image}`)
-        await new Promise((resolve, reject) => {
-            docker.pull(image, (err, stream) => {
-                if (err) return reject(err)
-                docker.modem.followProgress(stream, (pullErr) => {
-                    if (pullErr) return reject(pullErr)
-                    pulledImages.add(image)
-                    resolve()
-                })
-            })
-        })
-    }
-}
 
-// ── Sandboxed Docker runner ───────────────────────────────────────────────────
-const runInDocker = async (language, code, stdin) => {
-    const config = SANDBOX_CONFIGS[language]
-    if (!config) throw new Error(`Unsupported language: ${language}`)
-
-    const startTime = Date.now()
-    const dirName = "exec_" + Math.random().toString(36).substring(2, 10)
-    const tempDir = path.join(__dirname, "..", "temp_exec", dirName)
-    fs.mkdirSync(tempDir, { recursive: true })
-    const sourceFile = path.join(tempDir, config.filename)
-    fs.writeFileSync(sourceFile, code)
-
-    const stdinFile = path.join(tempDir, "stdin.txt")
-    fs.writeFileSync(stdinFile, stdin != null ? String(stdin) : "")
-
-    let container = null
-    try {
-        await ensureImage(config.image)
-
-        container = await docker.createContainer({
-            Image: config.image,
-            Cmd: config.getCmd(config.filename),
-            AttachStdout: true,
-            AttachStderr: true,
-            OpenStdin: true,
-            StdinOnce: true,
-            NetworkDisabled: true,
-            HostConfig: {
-                Memory: 128 * 1024 * 1024,
-                MemorySwap: 128 * 1024 * 1024,
-                NanoCpus: 500_000_000,
-                ReadonlyRootfs: false,
-                AutoRemove: true,
-                Binds: [`${tempDir}:/sandbox`],
-                PidsLimit: 64,
-                SecurityOpt: ["no-new-privileges"],
-            },
-            WorkingDir: "/sandbox",
-        })
-
-        const stream = await container.attach({ stream: true, stdin: true, stdout: true, stderr: true })
-        await container.start()
-
-        if (stdin != null && String(stdin).length > 0) {
-            stream.write(String(stdin))
-        }
-        stream.end()
-
-        let stdout = ""
-        let stderr = ""
-        let timedOut = false
-
-        const outputCollect = new Promise((resolve) => {
-            container.modem.demuxStream(
-                stream,
-                { write: (chunk) => { stdout += chunk.toString() } },
-                { write: (chunk) => { stderr += chunk.toString() } }
-            )
-            stream.on("end", resolve)
-        })
-
-        const timeout = new Promise((resolve) => {
-            setTimeout(() => {
-                timedOut = true
-                try { container.kill() } catch (_) {}
-                resolve()
-            }, 8000)
-        })
-
-        await Promise.race([outputCollect, timeout])
-        const executionTime = Date.now() - startTime
-
-        return {
-            status: "success",
-            stdout: stdout.trim(),
-            stderr: stderr.trim(),
-            exception: timedOut ? "Time Limit Exceeded" : null,
-            executionTime
-        }
-    } catch (err) {
-        const executionTime = Date.now() - startTime
-        return {
-            status: "success",
-            stdout: "",
-            stderr: err.message || String(err),
-            exception: err.message?.includes("OOM") ? "Memory Limit Exceeded" : "Runtime Error",
-            executionTime
-        }
-    } finally {
-        try { fs.rmSync(tempDir, { recursive: true, force: true }) } catch (_) {}
-    }
-}
 
 // ── Local fallback runners ───────────────────────────────────────────────────
 const runLocalCmd = (cmd, stdinInput, options = {}) => {
@@ -297,20 +147,6 @@ const runLocalJava = async (code, stdin) => {
     return { status: "success", stdout: runRes.stdout, stderr: runRes.stderr, exception: runRes.error ? (runRes.error.includes("timeout") ? "Time Limit Exceeded" : runRes.error) : null, executionTime }
 }
 
-// ── Probe whether Docker socket is available ─────────────────────────────────
-let dockerAvailable = null
-const checkDocker = async () => {
-    if (dockerAvailable !== null) return dockerAvailable
-    try {
-        await docker.ping()
-        dockerAvailable = process.env.DOCKER_SANDBOX_ENABLED !== "false"
-        console.log("[CodeExecution] Docker sandbox: available ✓")
-    } catch {
-        dockerAvailable = false
-        console.warn("[CodeExecution] Docker socket not reachable — using cloud/local execution")
-    }
-    return dockerAvailable
-}
 
 // ── Main entry point ─────────────────────────────────────────────────────────
 const runCode = async (language, code, input) => {
@@ -351,16 +187,7 @@ const runCode = async (language, code, input) => {
         }
     }
 
-    // ── Tier 3: Docker Sandbox ───────────────────────────────────────────────
-    if (await checkDocker() && SANDBOX_CONFIGS[language]) {
-        try {
-            return await runInDocker(language, code, input)
-        } catch (dockerErr) {
-            console.error("[CodeExecution] Docker sandbox error:", dockerErr.message)
-        }
-    }
-
-    // ── Tier 4: Bare-metal local execution ───────────────────────────────────
+    // ── Tier 3: Bare-metal local execution ───────────────────────────────────
     try {
         if (language === "cpp") return await runLocalCpp(code, input)
         if (language === "python" || language === "python3") return await runLocalPython(code, input)

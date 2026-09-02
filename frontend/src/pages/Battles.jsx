@@ -24,6 +24,11 @@ export default function Battles() {
   const [readyPlayers, setReadyPlayers] = useState([]);
   const [isReady, setIsReady] = useState(false);
 
+  // Matchmaking state
+  const [matchmakingDifficulty, setMatchmakingDifficulty] = useState('any');
+  const [searchTimer, setSearchTimer] = useState(0);
+  const searchIntervalRef = useRef(null);
+
   const navigate = useNavigate();
 
   const wobblySm = { borderRadius: radius.wobblySm };
@@ -123,13 +128,32 @@ export default function Battles() {
       setReadyPlayers(rp);
     };
 
+    // Matchmaking events
+    const onMatchSearching = () => {
+      setIsSearching(true);
+      showNotification("Entered matchmaking pool. Searching for opponent...");
+    };
+
+    const onMatchCancelled = () => {
+      setIsSearching(false);
+      setSearchTimer(0);
+      clearInterval(searchIntervalRef.current);
+      showNotification("Matchmaking cancelled.");
+    };
+
     // Battle started — navigate both players to battle page
     const onBattleStarted = ({ problems, startTime, endTime, roomId }) => {
+      setIsSearching(false);
+      setSearchTimer(0);
+      clearInterval(searchIntervalRef.current);
       localStorage.setItem("battleData", JSON.stringify({ problems, startTime, endTime, roomId }));
       navigate(`/battle/${roomId}`);
     };
 
     const onError = (errMsg) => {
+      setIsSearching(false);
+      setSearchTimer(0);
+      clearInterval(searchIntervalRef.current);
       showNotification(`${errMsg}`, true);
     };
 
@@ -137,6 +161,8 @@ export default function Battles() {
     socket.on("roomCreated", onRoomCreated);
     socket.on("roomJoined", onRoomJoined);
     socket.on("playerReadyUpdate", onReadyUpdate);
+    socket.on("matchSearching", onMatchSearching);
+    socket.on("matchCancelled", onMatchCancelled);
     socket.on("battleStarted", onBattleStarted);
     socket.on("error", onError);
 
@@ -145,8 +171,11 @@ export default function Battles() {
       socket.off("roomCreated", onRoomCreated);
       socket.off("roomJoined", onRoomJoined);
       socket.off("playerReadyUpdate", onReadyUpdate);
+      socket.off("matchSearching", onMatchSearching);
+      socket.off("matchCancelled", onMatchCancelled);
       socket.off("battleStarted", onBattleStarted);
       socket.off("error", onError);
+      clearInterval(searchIntervalRef.current);
     };
   }, [lobbyRoom, userId]);
 
@@ -185,10 +214,25 @@ export default function Battles() {
 
   const handleFindMatch = () => {
     setIsSearching(true);
-    setTimeout(() => {
-      setIsSearching(false);
-      showNotification("Matchmaking coming soon!", false);
-    }, 2000);
+    setSearchTimer(0);
+    clearInterval(searchIntervalRef.current);
+    searchIntervalRef.current = setInterval(() => {
+      setSearchTimer(prev => prev + 1);
+    }, 1000);
+    socket.emit("findMatch", { userId, difficulty: matchmakingDifficulty });
+  };
+
+  const handleCancelMatch = () => {
+    setIsSearching(false);
+    setSearchTimer(0);
+    clearInterval(searchIntervalRef.current);
+    socket.emit("cancelMatchmaking", { userId });
+  };
+
+  const formatSearchTime = (secs) => {
+    const m = Math.floor(secs / 60);
+    const s = secs % 60;
+    return `${m}:${s < 10 ? '0' : ''}${s}`;
   };
 
   const handleRefreshRooms = () => {
@@ -355,18 +399,50 @@ export default function Battles() {
         {/* Ranked Matchmaking */}
         <div className="card p-8 flex flex-col items-center justify-center text-center" style={{ ...wobblyMd }}>
           <div className="icon-circle w-20 h-20 mb-6" style={{ color: 'var(--accent)', background: isSearching ? 'var(--bg-postit)' : 'var(--bg-raised)' }}>
-            {isSearching ? <span className="sketch-spinner" style={{ width: 28, height: 28, borderWidth: 2 }} /> : <Zap className="w-8 h-8" strokeWidth={2.5} />}
+            {isSearching ? <span className="sketch-spinner" style={{ width: 32, height: 32, borderWidth: 3 }} /> : <Zap className="w-8 h-8" strokeWidth={2.5} />}
           </div>
           <h2 style={{ fontFamily: 'var(--font-display)', fontSize: '1.25rem', fontWeight: 700, color: 'var(--text-1)', marginBottom: 8 }}>Ranked matchmaking</h2>
-          <p style={{ fontFamily: 'var(--font-ui)', color: 'var(--text-3)', marginBottom: 24, fontSize: '0.95rem' }}>Find an opponent of similar skill level and battle for rating points.</p>
-          <button
-            onClick={handleFindMatch}
-            disabled={isSearching}
-            className={isSearching ? 'btn-secondary w-full' : 'btn-danger w-full'}
-            style={{ padding: '12px 16px', fontSize: '1rem', minHeight: 'auto', opacity: isSearching ? 0.6 : 1, ...wobblySm }}
-          >
-            {isSearching ? <>Searching...</> : <><Search className="w-4 h-4" strokeWidth={2.5} /> Find match</>}
-          </button>
+          <p style={{ fontFamily: 'var(--font-ui)', color: 'var(--text-3)', marginBottom: 16, fontSize: '0.95rem' }}>
+            {isSearching ? `Searching for opponent... (${formatSearchTime(searchTimer)})` : 'Find an opponent in real-time and battle for rating points.'}
+          </p>
+
+          {/* Difficulty selector for Matchmaking */}
+          {!isSearching && (
+            <div className="w-full mb-6 text-left">
+              <label style={{ fontFamily: 'var(--font-ui)', fontSize: '0.85rem', color: 'var(--text-3)', display: 'block', marginBottom: 8 }}>Preferred Difficulty</label>
+              <div className="flex gap-2">
+                {['any', 'easy', 'medium', 'hard'].map(d => (
+                  <button
+                    key={d}
+                    type="button"
+                    onClick={() => setMatchmakingDifficulty(d)}
+                    className={matchmakingDifficulty === d ? `btn-primary flex-1 badge ${d === 'any' ? 'badge-neon' : diffBadge(d)}` : 'btn-secondary flex-1'}
+                    style={{ padding: '8px 10px', fontSize: '0.85rem', minHeight: 'auto', textTransform: 'capitalize', ...wobblySm }}
+                  >
+                    {d}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {isSearching ? (
+            <button
+              onClick={handleCancelMatch}
+              className="btn-secondary w-full"
+              style={{ padding: '12px 16px', fontSize: '1rem', minHeight: 'auto', ...wobblySm }}
+            >
+              Cancel search
+            </button>
+          ) : (
+            <button
+              onClick={handleFindMatch}
+              className="btn-danger w-full"
+              style={{ padding: '12px 16px', fontSize: '1rem', minHeight: 'auto', ...wobblySm }}
+            >
+              <Search className="w-4 h-4" strokeWidth={2.5} /> Find match
+            </button>
+          )}
         </div>
 
         {/* Custom Room */}

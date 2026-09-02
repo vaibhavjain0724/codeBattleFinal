@@ -29,11 +29,7 @@ services:
       - GMAIL_USER=${GMAIL_USER}
       - GMAIL_APP_PASSWORD=${GMAIL_APP_PASSWORD}
       - GOOGLE_CLIENT_ID=${GOOGLE_CLIENT_ID}
-      # Docker-in-Docker socket path (same as host)
-      - DOCKER_SANDBOX_ENABLED=true
     volumes:
-      # Mount the host Docker socket so backend can spawn sandbox containers
-      - /var/run/docker.sock:/var/run/docker.sock
       # Persist temp_exec for debugging if needed (remove in production if not required)
       - backend-temp:/app/temp_exec
     networks:

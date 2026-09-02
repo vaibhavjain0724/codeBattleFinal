@@ -1,8 +1,6 @@
 const User = require("../models/User")
-const OTP = require("../models/OTP")
 const bcrypt = require("bcrypt")
 const jwt = require("jsonwebtoken")
-const { sendOtpEmail } = require("../services/emailService")
 const { OAuth2Client } = require("google-auth-library")
 
 const googleClient = new OAuth2Client(process.env.GOOGLE_CLIENT_ID)
@@ -21,11 +19,10 @@ function signToken(user) {
     )
 }
 
-// ── Send OTP ──────────────────────────────────────────────────────────────────
-// POST /api/auth/send-otp
+// ── Signup ────────────────────────────────────────────────────────────────────
+// POST /api/auth/signup
 // Body: { email, username, password }
-// Stores hashed OTP, sends email, does NOT create user yet.
-exports.sendOtp = async (req, res) => {
+exports.signup = async (req, res) => {
     try {
         const { email, username, password } = req.body
 
@@ -42,98 +39,14 @@ exports.sendOtp = async (req, res) => {
         }
 
         // Check if email or username already taken
-        const existingUser = await User.findOne({ $or: [{ email }, { username }] })
+        const existingUser = await User.findOne({
+            $or: [{ email: email.toLowerCase() }, { username }]
+        })
         if (existingUser) {
             if (existingUser.email === email.toLowerCase()) {
                 return res.status(400).json({ message: "An account with this email already exists" })
             }
             return res.status(400).json({ message: "This username is already taken" })
-        }
-
-        // Enforce 60-second resend cooldown
-        const existingOtp = await OTP.findOne({ email: email.toLowerCase() })
-        if (existingOtp) {
-            const secondsSinceLast = (Date.now() - new Date(existingOtp.lastSentAt).getTime()) / 1000
-            if (secondsSinceLast < 60) {
-                const remaining = Math.ceil(60 - secondsSinceLast)
-                return res.status(429).json({
-                    message: `Please wait ${remaining} seconds before requesting a new code`
-                })
-            }
-        }
-
-        // Generate and hash OTP
-        const code = OTP.generateCode()
-        const otpHash = OTP.hashOtp(code)
-        const expiresAt = new Date(Date.now() + 10 * 60 * 1000) // 10 minutes
-
-        // Upsert: replace any existing OTP for this email
-        await OTP.findOneAndReplace(
-            { email: email.toLowerCase() },
-            {
-                email: email.toLowerCase(),
-                otpHash,
-                expiresAt,
-                lastSentAt: new Date(),
-                attempts: 0
-            },
-            { upsert: true, new: true }
-        )
-
-        // Send email
-        await sendOtpEmail(email, code)
-
-        res.json({ message: "Verification code sent to your email" })
-
-    } catch (error) {
-        console.error("[sendOtp]", error)
-        res.status(500).json({ message: "Failed to send verification code", error: error.message })
-    }
-}
-
-// ── Verify OTP & Create Account ───────────────────────────────────────────────
-// POST /api/auth/verify-otp
-// Body: { email, otp, username, password }
-exports.verifyOtpAndSignup = async (req, res) => {
-    try {
-        const { email, otp, username, password } = req.body
-
-        if (!email || !otp || !username || !password) {
-            return res.status(400).json({ message: "All fields are required" })
-        }
-
-        const otpRecord = await OTP.findOne({ email: email.toLowerCase() })
-
-        if (!otpRecord) {
-            return res.status(400).json({ message: "No verification code found. Please request a new one." })
-        }
-
-        if (new Date() > otpRecord.expiresAt) {
-            await OTP.deleteOne({ _id: otpRecord._id })
-            return res.status(400).json({ message: "Verification code has expired. Please request a new one." })
-        }
-
-        if (otpRecord.attempts >= 5) {
-            await OTP.deleteOne({ _id: otpRecord._id })
-            return res.status(400).json({ message: "Too many failed attempts. Please request a new code." })
-        }
-
-        const isMatch = otpRecord.otpHash === OTP.hashOtp(otp)
-        if (!isMatch) {
-            await OTP.updateOne({ _id: otpRecord._id }, { $inc: { attempts: 1 } })
-            const remaining = 5 - (otpRecord.attempts + 1)
-            return res.status(400).json({
-                message: `Incorrect code. ${remaining} attempt${remaining === 1 ? "" : "s"} remaining.`
-            })
-        }
-
-        // OTP valid — clean up
-        await OTP.deleteOne({ _id: otpRecord._id })
-
-        // Double-check user doesn't exist (race condition guard)
-        const existingUser = await User.findOne({ $or: [{ email: email.toLowerCase() }, { username }] })
-        if (existingUser) {
-            return res.status(400).json({ message: "An account with this email or username already exists" })
         }
 
         const hashedPassword = await bcrypt.hash(password, 10)
@@ -157,17 +70,9 @@ exports.verifyOtpAndSignup = async (req, res) => {
                     : "An account with this email already exists."
             })
         }
-        console.error("[verifyOtpAndSignup]", error)
+        console.error("[signup]", error)
         res.status(500).json({ message: "Server error", error: error.message })
     }
-}
-
-// ── Resend OTP ────────────────────────────────────────────────────────────────
-// POST /api/auth/resend-otp
-// Body: { email, username, password }
-exports.resendOtp = async (req, res) => {
-    // Reuse sendOtp — it already enforces the 60s cooldown
-    return exports.sendOtp(req, res)
 }
 
 // ── Login ─────────────────────────────────────────────────────────────────────
@@ -202,9 +107,6 @@ exports.login = async (req, res) => {
 
 // ── Google OAuth ──────────────────────────────────────────────────────────────
 // POST /api/auth/google
-// Supports two flows:
-//   1. { credential }          – ID token from Google One Tap / code flow
-//   2. { credential, profile } – access_token + pre-fetched profile (implicit flow)
 exports.googleAuth = async (req, res) => {
     try {
         const { credential, profile } = req.body
@@ -215,8 +117,6 @@ exports.googleAuth = async (req, res) => {
         let googleId, email, name
 
         // ── Flow A: profile object provided (implicit flow) ──────────────────
-        // The frontend fetched the profile from Google's userinfo endpoint.
-        // We trust it because the access_token will only work if issued by Google.
         if (profile && profile.sub) {
             googleId = profile.sub
             email = profile.email
