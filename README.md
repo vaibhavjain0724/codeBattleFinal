@@ -1,4 +1,4 @@
-# ⚔️ CodeBattle (Handdrawn Theme)
+# ⚔️ CodeBattle
 
 Welcome to **CodeBattle**! A real-time multiplayer competitive programming platform built with a playful, tactile **hand-drawn sketch UI theme**. Say goodbye to cold, corporate grids and dark-mode coding environments, and hello to an interactive coding arena that feels like your personal notebook!
 
